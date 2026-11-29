@@ -8,15 +8,7 @@ import { CatalogoDatos, jugadoresFinal, plantillasFinal, trollsFinal } from '../
 import tickerJson from '../data/ticker.json';
 import type { Recientes } from '../shared/deck';
 import { SalaImpostor } from './impostor';
-
-interface Conexion {
-  clave: string;
-  rol: 'jugador' | 'escenario';
-  pid: string | null;
-}
-
-/** Sin nadie conectado durante este tiempo, la sala se descarta. */
-const VIDA_SIN_GENTE = 30 * 60 * 1000;
+import { SIESTA, VIDA_SIN_GENTE, cerrarDormida, conectados, datosDe, type Conexion } from './sockets';
 
 async function hash(texto: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
@@ -26,9 +18,11 @@ async function hash(texto: string): Promise<string> {
 export class RoomDO implements DurableObject {
   private partida: Partida | null = null;
   private ticker = new Ticker((tickerJson as { plantillas: Plantilla[] }).plantillas);
-  private conexiones = new Map<WebSocket, Conexion>();
   private reloj: ReturnType<typeof setTimeout> | null = null;
-  private limpieza: ReturnType<typeof setTimeout> | null = null;
+  /** Último cambio de la sala (cualquier difusión). Una hora sin cambios → la sala se duerme. */
+  private ultimoCambio = Date.now();
+  /** Cuándo está puesta la alarma (limpieza / siesta), para no escribirla en cada mensaje. */
+  private alarmaEn: number | null = null;
   private claveCreador: string | null = null;
   private codigo = '';
   private guardado: ReturnType<typeof setTimeout> | null = null;
@@ -39,7 +33,10 @@ export class RoomDO implements DurableObject {
   constructor(
     private state: DurableObjectState,
     private env: { CATALOG?: DurableObjectNamespace },
-  ) {}
+  ) {
+    // El latido de los clientes ("ping") se contesta sin despertar a la sala.
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
 
   private cat: CatalogoDatos | null = null;
 
@@ -70,10 +67,11 @@ export class RoomDO implements DurableObject {
       if (this.partida || this.impostor) return Response.json({ ok: false }, { status: 409 });
       const { codigo, clave, juego, tema } = (await req.json()) as { codigo: string; clave?: string; juego?: string; tema?: string };
       if (juego === 'impostor') {
-        this.impostor = new SalaImpostor(this.state, this.env, codigo, clave ?? null, () => (this.impostor = null));
+        this.impostor = new SalaImpostor(this.state, this.env, codigo, clave ?? null);
         // La sala arranca con el escenario que el anfitrión tenía elegido en la portada.
         if (tema) this.impostor.partida.cambiarAjustes({ tema });
         await this.impostor.iniciar();
+        await this.asegurarAlarma(Date.now() + SIESTA);
         return Response.json({ ok: true, codigo });
       }
       this.codigo = codigo;
@@ -82,8 +80,29 @@ export class RoomDO implements DurableObject {
       this.claveCreador = clave ?? null;
       this.ticker = new Ticker((tickerJson as { plantillas: Plantilla[] }).plantillas);
       await this.cargarCatalogo();
-      this.programarLimpieza();
+      this.ultimoCambio = Date.now();
+      await this.escribir();
+      await this.asegurarAlarma(Date.now() + SIESTA);
       return Response.json({ ok: true, codigo });
+    }
+
+    if (ruta === '/ws') {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('se esperaba websocket', { status: 426 });
+      if (!this.partida && !this.impostor) return new Response('sala inexistente', { status: 404 });
+      const par = new WebSocketPair();
+      // Conexión hibernable: los mensajes llegan a webSocketMessage, aunque la sala se haya dormido entremedio.
+      this.state.acceptWebSocket(par[1]);
+      return new Response(null, { status: 101, webSocket: par[0] });
+    }
+
+    // Herramientas de prueba (con PIN): dormir la sala ya, o simular que Cloudflare la sacó de memoria.
+    if (ruta === '/admin/siesta' && req.method === 'POST') {
+      await this.dormir();
+      return Response.json({ ok: true });
+    }
+    if (ruta === '/admin/olvidar' && req.method === 'POST') {
+      this.olvidar();
+      return Response.json({ ok: true });
     }
 
     if (this.impostor) return this.impostor.fetch(req);
@@ -130,22 +149,92 @@ export class RoomDO implements DurableObject {
       return Response.json({ ok: true, fase: p.fase, ronda: p.rondaIdx });
     }
 
-    if (ruta === '/ws') {
-      if (req.headers.get('Upgrade') !== 'websocket') return new Response('se esperaba websocket', { status: 426 });
-      if (!this.partida) return new Response('sala inexistente', { status: 404 });
-      const par = new WebSocketPair();
-      const servidor = par[1];
-      servidor.accept();
-      servidor.addEventListener('message', (ev) => {
-        this.recibir(servidor, ev.data).catch((e) => console.error('error en mensaje', e));
-      });
-      const cerrar = () => this.desconectar(servidor);
-      servidor.addEventListener('close', cerrar);
-      servidor.addEventListener('error', cerrar);
-      return new Response(null, { status: 101, webSocket: par[0] });
-    }
-
     return new Response('no encontrado', { status: 404 });
+  }
+
+  // ───────────── Conexiones hibernables ─────────────
+
+  async webSocketMessage(ws: WebSocket, datos: string | ArrayBuffer) {
+    await this.restaurar();
+    // Alguien se presentó (o volvió tras la siesta): la siesta se cuenta desde ahora
+    // (la alarma pudo quedar puesta para la limpieza, horas más adelante).
+    if (typeof datos === 'string' && datos.includes('"hola"')) await this.asegurarAlarma(Date.now() + SIESTA);
+    try {
+      if (this.impostor) await this.impostor.recibir(ws, datos);
+      else await this.recibir(ws, datos);
+    } catch (e) {
+      console.error('error en mensaje', e);
+    }
+  }
+
+  async webSocketClose(ws: WebSocket) {
+    await this.restaurar();
+    if (this.impostor) this.impostor.desconectar(ws);
+    else this.desconectar(ws);
+  }
+
+  async webSocketError(ws: WebSocket) {
+    await this.webSocketClose(ws);
+  }
+
+  /** Una sola alarma hace de reloj largo: duerme la sala tras una hora sin cambios y la borra si quedó vacía. */
+  async alarm() {
+    this.alarmaEn = null;
+    await this.restaurar();
+    if (!this.partida && !this.impostor) {
+      await this.state.storage.deleteAll();
+      return;
+    }
+    const ahora = Date.now();
+    const ultimo = this.impostor ? this.impostor.ultimoCambio : this.ultimoCambio;
+    if (this.state.getWebSockets().length > 0) {
+      if (ahora - ultimo >= SIESTA) await this.dormir();
+      else await this.asegurarAlarma(ultimo + SIESTA);
+    } else if (ahora - ultimo >= VIDA_SIN_GENTE) await this.borrar();
+    else await this.asegurarAlarma(ultimo + VIDA_SIN_GENTE);
+  }
+
+  /** Pone la alarma para `cuando`, salvo que ya haya una antes. */
+  private async asegurarAlarma(cuando: number) {
+    if (this.alarmaEn != null && this.alarmaEn <= cuando) return;
+    this.alarmaEn = cuando;
+    await this.state.storage.setAlarm(cuando);
+  }
+
+  /** Nadie tocó nada en una hora: se cierran las conexiones (la partida queda guardada). */
+  private async dormir() {
+    if (this.impostor) this.impostor.dormir();
+    else if (this.partida) {
+      for (const [, c] of conectados(this.state)) if (c.pid && this.partida.jugador(c.pid)) this.partida.conectar(c.pid, false);
+      if (this.reloj) clearTimeout(this.reloj);
+      this.reloj = null;
+      this.ultimoCambio = Date.now();
+      await this.escribir();
+    }
+    cerrarDormida(this.state);
+    this.alarmaEn = null;
+    await this.asegurarAlarma(Date.now() + VIDA_SIN_GENTE);
+  }
+
+  private async borrar() {
+    if (this.reloj) clearTimeout(this.reloj);
+    this.impostor?.parar();
+    this.partida = null;
+    this.impostor = null;
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+  }
+
+  /** Simula que Cloudflare durmió la sala: se pierde todo lo que está en memoria. */
+  private olvidar() {
+    if (this.reloj) clearTimeout(this.reloj);
+    if (this.guardado) clearTimeout(this.guardado);
+    this.reloj = this.guardado = null;
+    this.impostor?.parar();
+    this.partida = null;
+    this.impostor = null;
+    this.cargada = false;
+    this.alarmaEn = null;
   }
 
   // ───────────── Copia de seguridad (almacenamiento propio del Durable Object) ─────────────
@@ -155,8 +244,12 @@ export class RoomDO implements DurableObject {
     if (this.cargada) return;
     this.cargada = true;
     if (this.partida || this.impostor) return;
-    this.impostor = await SalaImpostor.restaurar(this.state, this.env, () => (this.impostor = null));
-    if (this.impostor) return;
+    this.alarmaEn = await this.state.storage.getAlarm();
+    this.impostor = await SalaImpostor.restaurar(this.state, this.env);
+    if (this.impostor) {
+      await this.asegurarAlarma(Date.now() + SIESTA);
+      return;
+    }
     const copia = await this.state.storage.get<{ codigo: string; claveCreador: string | null; cuando: number; datos: Record<string, unknown> }>('partida');
     if (!copia) return;
     if (Date.now() - copia.cuando > 6 * 60 * 60 * 1000) {
@@ -168,17 +261,24 @@ export class RoomDO implements DurableObject {
     this.claveCreador = copia.claveCreador;
     this.partida = new Partida(copia.codigo);
     this.partida.importar(copia.datos, this.pool(), this.trolls(), Date.now());
+    this.ultimoCambio = copia.cuando;
+    // Si la sala solo estaba dormida (hibernación), las conexiones siguen abiertas: siguen conectados.
+    for (const [, c] of conectados(this.state)) if (c.pid && this.partida.jugador(c.pid)) this.partida.conectar(c.pid, true);
     this.programarReloj();
-    this.programarLimpieza();
+    await this.asegurarAlarma(Date.now() + SIESTA);
   }
 
   private guardar() {
     if (this.guardado) return;
     this.guardado = setTimeout(() => {
       this.guardado = null;
-      if (!this.partida) return;
-      void this.state.storage.put('partida', { codigo: this.codigo, claveCreador: this.claveCreador, cuando: Date.now(), datos: this.partida.exportar() });
+      void this.escribir();
     }, 400);
+  }
+
+  private async escribir() {
+    if (!this.partida) return;
+    await this.state.storage.put('partida', { codigo: this.codigo, claveCreador: this.claveCreador, cuando: this.ultimoCambio, datos: this.partida.exportar() });
   }
 
   // ───────────── Mensajes ─────────────
@@ -210,24 +310,23 @@ export class RoomDO implements DurableObject {
       const pid = rol === 'jugador' ? 'j' + (await hash(clave + this.codigo)) : null;
       // Un mismo dispositivo que reconecta reemplaza su conexión anterior.
       if (pid)
-        for (const [otro, c] of this.conexiones)
-          if (c.pid === pid && otro !== ws) {
-            this.conexiones.delete(otro);
+        for (const [otro, c] of conectados(this.state, ws))
+          if (c.pid === pid) {
             try {
+              otro.serializeAttachment({ ...c, pid: null });
               otro.close(4000, 'reemplazado');
             } catch {
               /* ya cerrado */
             }
           }
-      this.conexiones.set(ws, { clave, rol, pid });
+      ws.serializeAttachment({ clave, rol, pid } satisfies Conexion);
       const esJugador = !!(pid && p.jugador(pid));
       if (esJugador) p.conectar(pid!, true);
       this.enviar(ws, { t: 'bienvenida', tu: esJugador ? pid : null, anfitrion: esJugador && p.anfitrionId === pid, ahora });
-      this.programarLimpieza();
       return this.difundir();
     }
 
-    const con = this.conexiones.get(ws);
+    const con = datosDe(ws);
     if (!con) return;
     const pid = con.pid;
     const esAnfitrion = !!pid && p.anfitrionId === pid;
@@ -282,7 +381,7 @@ export class RoomDO implements DurableObject {
       case 'expulsar':
         if (esAnfitrion && msg.pid !== pid) {
           p.expulsar(String(msg.pid), ahora);
-          for (const [otro, c] of this.conexiones)
+          for (const [otro, c] of conectados(this.state))
             if (c.pid === msg.pid) this.enviar(otro, { t: 'error', codigo: 'expulsado', texto: 'El anfitrión te sacó de la sala.' });
         }
         break;
@@ -314,11 +413,16 @@ export class RoomDO implements DurableObject {
   }
 
   private desconectar(ws: WebSocket) {
-    const con = this.conexiones.get(ws);
-    if (!con) return;
-    this.conexiones.delete(ws);
+    const con = datosDe(ws);
+    // Sin presentarse, reemplazada por otra pestaña o cerrada por la siesta: no cambia nada.
+    if (!con || con.dormida) return;
+    try {
+      ws.serializeAttachment(null);
+    } catch {
+      /* ya cerrado */
+    }
     const p = this.partida;
-    if (p && con.pid && ![...this.conexiones.values()].some((c) => c.pid === con.pid)) {
+    if (p && con.pid && !conectados(this.state, ws).some(([, c]) => c.pid === con.pid)) {
       const j = p.jugador(con.pid);
       if (j) {
         p.conectar(con.pid, false);
@@ -337,7 +441,6 @@ export class RoomDO implements DurableObject {
       }
       this.difundir();
     }
-    this.programarLimpieza();
   }
 
   // ───────────── Difusión y reloj ─────────────
@@ -353,8 +456,9 @@ export class RoomDO implements DurableObject {
     p.eventos = [];
     this.ticker.cola = [];
     const s: EstadoPublico = { ...p.vista(this.trolls().filter((t) => t.activo).length), ticker: this.ticker.visibles };
+    this.ultimoCambio = Date.now();
     const texto = JSON.stringify({ t: 'estado', s, ev, ahora: Date.now() } satisfies MsgServidor);
-    for (const ws of this.conexiones.keys()) {
+    for (const [ws] of conectados(this.state)) {
       try {
         ws.send(texto);
       } catch {
@@ -374,18 +478,5 @@ export class RoomDO implements DurableObject {
       if (this.partida?.avanzar(Date.now())) this.difundir();
       else this.programarReloj();
     }, Math.max(0, v - Date.now()) + 5);
-  }
-
-  private programarLimpieza() {
-    if (this.limpieza) clearTimeout(this.limpieza);
-    this.limpieza = null;
-    if (this.conexiones.size > 0) return;
-    this.limpieza = setTimeout(() => {
-      if (this.conexiones.size === 0) {
-        if (this.reloj) clearTimeout(this.reloj);
-        this.partida = null;
-        void this.state.storage.deleteAll();
-      }
-    }, VIDA_SIN_GENTE);
   }
 }

@@ -12,6 +12,7 @@ import { desbloquearSonido, sonar } from '../lib/sonido';
 import { guardar, leer, vibrar } from '../lib/util';
 import { Cargando, SinSala } from './Escenario';
 import { AvatarDato, BarraFinal, BotonConfirmar, Capa, ConectarTV, Hoja, Paso, QrGrande, QrSala, SelectorTema } from './Jugador';
+import { Dormida } from '../components/Dormida';
 
 type SalaImp = Sala<EstadoImp, MsgClienteImp>;
 
@@ -54,6 +55,7 @@ export function ImpJugador({ codigo }: { codigo: string }) {
         <i />
         Reconectando… tu lugar está guardado
       </div>
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
     </div>
   );
 }

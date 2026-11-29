@@ -18,6 +18,7 @@ import { reducirMovimiento } from '../lib/util';
 import { IconoLiviano, IconoMusica, IconoSonido } from '../components/Iconos';
 import { alCambiarMusica, musica, musicaPreferida, ponerMusica } from '../lib/musica';
 import { alCambiarLite, esLite, ponerLite } from '../lib/rendimiento';
+import { Dormida } from '../components/Dormida';
 
 type Panel = 'equipos' | 'saldos' | 'historial' | null;
 
@@ -47,12 +48,13 @@ export function Escenario({ codigo }: { codigo: string }) {
   // Tribuna de fondo: se calienta con la puja y explota en la última oportunidad.
   const fase = s?.fase;
   const pausa = s?.pausa;
+  const dormida = vista.conexion === 'dormida';
   useEffect(() => {
-    if (!fase || !conSonido) return musica(null);
+    if (!fase || !conSonido || dormida) return musica(null);
     // La música: más tranquila que la tribuna en el lobby y mucho más viva en la puja y en la última oportunidad.
     const MUSICA: Partial<Record<string, number>> = { lobby: 0.12, intro: 0.5, ronda: 0.4, presenta: 0.45, puja: 0.62, ultima: 1, ruleta: 0.9, martillo: 0.7, revela: 0.5, finronda: 0.3, final: 0.8 };
     musica(pausa ? 0.05 : (MUSICA[fase] ?? 0.4));
-  }, [fase, pausa, conSonido]);
+  }, [fase, pausa, conSonido, dormida]);
   useEffect(() => () => musica(null), []);
   useEffect(() => {
     if (!conSonido) musica(null);
@@ -245,6 +247,7 @@ export function Escenario({ codigo }: { codigo: string }) {
           </button>
         )}
       </div>
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
     </div>
   );
 }

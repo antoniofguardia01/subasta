@@ -12,6 +12,7 @@ import { alCambiarMusica, musica, musicaPreferida, ponerMusica } from '../lib/mu
 import { ponerLite, esLite } from '../lib/rendimiento';
 import { Cargando, SinSala } from './Escenario';
 import { MascaraImp, Podio } from './ImpJugador';
+import { Dormida } from '../components/Dormida';
 
 type SalaImp = Sala<EstadoImp, MsgClienteImp>;
 
@@ -39,10 +40,11 @@ export function ImpEscenario({ codigo }: { codigo: string }) {
   }, [!!s]);
 
   const fase = s?.fase;
+  const dormida = vista.conexion === 'dormida';
   useEffect(() => {
-    if (!fase || !conSonido) return musica(null);
+    if (!fase || !conSonido || dormida) return musica(null);
     musica(MUSICA[fase] ?? 0.3);
-  }, [fase, conSonido]);
+  }, [fase, conSonido, dormida]);
   useEffect(() => () => musica(null), []);
 
   // Sonido y efectos de cada cambio de fase.
@@ -134,6 +136,7 @@ export function ImpEscenario({ codigo }: { codigo: string }) {
         </footer>
         <Fx ref={fx} />
       </div>
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
     </div>
   );
 }

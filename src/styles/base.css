@@ -374,3 +374,20 @@ h1, h2, h3, p { margin: 0; }
 
 /* Trofeo: sin sombra ni filtro (la sombra se cortaba contra el borde del bloque y se veía como un cuadro). Solo la imagen del trofeo. */
 .final-trofeo, .f-trofeo { filter: none; }
+
+/* ── Sala dormida (una hora sin cambios): cartel a pantalla completa, celular y TV ── */
+.dormida { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: 20px; background: rgba(8, 10, 24, 0.72); -webkit-backdrop-filter: blur(10px) saturate(0.7); backdrop-filter: blur(10px) saturate(0.7); cursor: pointer; transition: opacity 420ms ease, backdrop-filter 420ms ease; }
+.dormida[data-on='0'] { opacity: 0; pointer-events: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: opacity 260ms ease; }
+.dormida-caja { width: min(100%, 460px); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 22px 22px; border-radius: 28px; background: var(--placa, #fff); color: var(--placa-tinta, #14161a); text-align: center; box-shadow: 0 12px 0 rgba(0, 0, 0, 0.3); cursor: default; transition: transform 560ms var(--ease-rebote, cubic-bezier(.34,1.56,.64,1)), opacity 300ms ease; }
+.dormida[data-on='0'] .dormida-caja { transform: translateY(40px) scale(0.86); opacity: 0; transition: transform 260ms ease-in, opacity 200ms ease; }
+.dormida-caja b { font-size: clamp(30px, 8vw, 64px); font-weight: 900; font-stretch: 62%; text-transform: uppercase; line-height: 0.95; }
+.dormida-caja span { font-size: clamp(15px, 1.4vw + 9px, 26px); font-weight: 600; line-height: 1.3; opacity: 0.85; }
+.dormida-caja .btn { margin-top: 6px; font-size: clamp(17px, 1.2vw + 10px, 28px); }
+.dormida-luna { width: clamp(96px, 12vw, 190px); height: auto; overflow: visible; animation: luna-mece 4s ease-in-out infinite alternate; }
+.dormida-luna-cara { fill: #ffd84a; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.25)); }
+.dormida-luna-crater { fill: #e8b92c; }
+.dormida-z { fill: none; stroke: var(--acento, #6b5cff); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; animation: z-flota 2.1s ease-in-out infinite both; }
+@keyframes luna-mece { from { transform: rotate(-6deg); } to { transform: rotate(5deg) translateY(-4px); } }
+@keyframes z-flota { 0% { opacity: 0; transform: translate(-6px, 8px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -10px); } }
+@media (min-width: 1100px) { .dormida-caja { width: min(100%, 760px); padding: 44px 40px 36px; gap: 18px; } }
+@media (prefers-reduced-motion: reduce) { .dormida-luna, .dormida-z { animation: none; } }

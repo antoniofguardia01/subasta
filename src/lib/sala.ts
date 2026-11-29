@@ -4,7 +4,14 @@ import type { EstadoPublico, Evento, MsgCliente, MsgServidor } from '../../share
 import { aplicarTemaDeSala } from './temas';
 import { claveDispositivo } from './util';
 
-export type Conexion = 'conectando' | 'ok' | 'reconectando' | 'sin_sala' | 'expulsado';
+export type Conexion = 'conectando' | 'ok' | 'reconectando' | 'sin_sala' | 'expulsado' | 'dormida';
+
+/** Código con que el servidor cierra cuando la sala se durmió (una hora sin cambios). */
+const CIERRE_DORMIDA = 4001;
+/** Latido para que la conexión no se corte: lo contesta Cloudflare sin despertar a la sala. */
+const LATIDO = 30_000;
+/** Pings con hora al conectar (despiertan a la sala, por eso solo unos pocos): sincronizan el reloj. */
+const SINCRONIA = [0, 400, 1000, 2000, 3500];
 
 /** Lo mínimo que tiene que tener el estado de cualquier juego (subasta o impostor). */
 export interface EstadoBase {
@@ -32,6 +39,7 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
   private intentos = 0;
   private cerrada = false;
   private latido: ReturnType<typeof setInterval> | null = null;
+  private sincronia: ReturnType<typeof setTimeout>[] = [];
   private mejorIda = Infinity;
   private errores = 0;
 
@@ -71,9 +79,9 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
       this.intentos = 0;
       this.mejorIda = Infinity;
       this.mandar({ t: 'hola', clave: claveDispositivo(), rol: this.rol });
-      this.ping();
-      if (this.latido) clearInterval(this.latido);
-      this.latido = setInterval(() => this.ping(), 4000);
+      this.pararLatido();
+      this.sincronia = SINCRONIA.map((ms) => setTimeout(() => this.ping(), ms));
+      this.latido = setInterval(() => ws.readyState === 1 && ws.send('ping'), LATIDO);
     };
     ws.onmessage = (ev) => {
       let msg: MsgServidor | { t: 'estado'; s: E; ev: Evento[]; ahora: number };
@@ -107,7 +115,12 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
     };
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
-      if (this.latido) clearInterval(this.latido);
+      this.pararLatido();
+      if (ev.code === CIERRE_DORMIDA) {
+        // Una hora sin cambios: el servidor cerró para no gastar. Se vuelve con un toque (despertar()).
+        this.cerrada = true;
+        return this.poner({ conexion: 'dormida' });
+      }
       if (ev.code === 4000) {
         // Otra pestaña del mismo dispositivo tomó el lugar.
         this.cerrada = true;
@@ -138,6 +151,22 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
       }
     }
     setTimeout(() => this.conectar(), Math.min(4000, 300 * 2 ** Math.min(this.intentos, 4)));
+  }
+
+  private pararLatido() {
+    if (this.latido) clearInterval(this.latido);
+    this.latido = null;
+    this.sincronia.forEach(clearTimeout);
+    this.sincronia = [];
+  }
+
+  /** Vuelve a una sala dormida (el toque en "Volver a la sala"). */
+  despertar() {
+    if (this.vista.conexion !== 'dormida') return;
+    this.cerrada = false;
+    this.intentos = 0;
+    this.poner({ conexion: 'reconectando' });
+    this.conectar();
   }
 
   private ping() {
@@ -172,7 +201,7 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
 
   cerrar() {
     this.cerrada = true;
-    if (this.latido) clearInterval(this.latido);
+    this.pararLatido();
     document.removeEventListener('visibilitychange', this.alVolver);
     window.removeEventListener('online', this.alVolver);
     this.ws?.close();

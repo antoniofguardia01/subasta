@@ -140,6 +140,13 @@ export default {
         if (!codigoValido(codigo)) return json({ error: 'faltan datos' }, 400);
         return sala(env, codigo).fetch('https://do/admin/avanzar', { method: 'POST', body: JSON.stringify(cuerpo) });
       }
+      // Pruebas: dormir una sala ya (como tras una hora sin cambios) o simular que Cloudflare la sacó de memoria.
+      if ((partes[2] === 'siesta' || partes[2] === 'olvidar') && req.method === 'POST') {
+        const cuerpo = (await req.json().catch(() => ({}))) as { sala?: string };
+        const codigo = String(cuerpo.sala ?? '').toUpperCase();
+        if (!codigoValido(codigo)) return json({ error: 'faltan datos' }, 400);
+        return sala(env, codigo).fetch(`https://do/admin/${partes[2]}`, { method: 'POST' });
+      }
       if (partes[2] === 'ping') return json({ ok: true });
       // Estado completo para el panel: todo mezclado (repo + ediciones).
       if (partes[2] === 'estado') {

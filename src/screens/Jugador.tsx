@@ -17,6 +17,7 @@ import { CanchaMedida, Cargando, SinSala } from './Escenario';
 import { useEquipoEnPantalla } from '../lib/vistaFinal';
 import { IconoCerrar, IconoLapiz, IconoMenos } from '../components/Iconos';
 import { Escaner, hayCamara } from '../components/Escaner';
+import { Dormida } from '../components/Dormida';
 
 export interface AvatarDato {
   id: string;
@@ -77,6 +78,7 @@ export function Jugador({ codigo }: { codigo: string }) {
         <i />
         Reconectando… tu lugar está guardado
       </div>
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
     </div>
   );
 }
