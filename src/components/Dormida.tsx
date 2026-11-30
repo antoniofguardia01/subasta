@@ -16,17 +16,23 @@ function Luna() {
   );
 }
 
-export function Dormida({ on, alVolver }: { on: boolean; alVolver: () => void }) {
+const TEXTOS = {
+  siesta: ['La sala se durmió', 'Nadie tocó nada en una hora y la apagamos para no gastar. Todo quedó guardado tal cual.'],
+  sin_red: ['Se perdió la conexión', 'Hace rato que no logramos conectar con la sala. Todo quedó guardado: toca para intentar de nuevo.'],
+} as const;
+
+export function Dormida({ on, alVolver, motivo = 'siesta' }: { on: boolean; alVolver: () => void; motivo?: keyof typeof TEXTOS }) {
+  const [titulo, texto] = TEXTOS[motivo];
   const boton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (on) boton.current?.focus({ preventScroll: true });
   }, [on]);
   return (
     <div className="dormida" data-on={on ? '1' : '0'} aria-hidden={!on} onClick={on ? alVolver : undefined}>
-      <div className="dormida-caja" role="dialog" aria-label="La sala se durmió">
+      <div className="dormida-caja" role="dialog" aria-label={titulo}>
         <Luna />
-        <b>La sala se durmió</b>
-        <span>Nadie tocó nada en una hora y la apagamos para no gastar. Todo quedó guardado tal cual.</span>
+        <b>{titulo}</b>
+        <span>{texto}</span>
         <button className="btn btn--acento" ref={boton} tabIndex={on ? 0 : -1} onClick={(e) => (e.stopPropagation(), alVolver())}>
           Volver a la sala
         </button>

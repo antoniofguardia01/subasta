@@ -247,7 +247,7 @@ export function Escenario({ codigo }: { codigo: string }) {
           </button>
         )}
       </div>
-      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} motivo={sala.motivo} />
     </div>
   );
 }

@@ -78,7 +78,7 @@ export function Jugador({ codigo }: { codigo: string }) {
         <i />
         Reconectando… tu lugar está guardado
       </div>
-      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} motivo={sala.motivo} />
     </div>
   );
 }

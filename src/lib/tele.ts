@@ -2,6 +2,8 @@
 // el servidor solo guarda en memoria qué teles están encendidas y su código de emparejamiento.
 import { useSyncExternalStore } from 'react';
 import { guardar, leer } from './util';
+import { PROTOCOLO } from '../../shared/types';
+import { recargarPagina } from './sala';
 
 export interface EstadoTele {
   conectada: boolean;
@@ -18,6 +20,8 @@ let activa = false;
 let latido: ReturnType<typeof setInterval> | null = null;
 /** Pide un código nuevo cuando vence el que se muestra. */
 let renovar: ReturnType<typeof setTimeout> | null = null;
+/** Espera antes de reintentar: crece si el servidor no responde (cada intento es una petición). */
+let espera = 1500;
 let salaActual: string | null = null;
 const oyentes = new Set<() => void>();
 const alIr = new Set<(sala: string | null) => void>();
@@ -46,9 +50,10 @@ function conectar() {
   const { tvId, nombre } = identidad();
   poner({ tvId, nombre });
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const s = new WebSocket(`${proto}://${location.host}/api/tv/ws?tv=${encodeURIComponent(tvId)}&nombre=${encodeURIComponent(nombre)}`);
+  const s = new WebSocket(`${proto}://${location.host}/api/tv/ws?tv=${encodeURIComponent(tvId)}&nombre=${encodeURIComponent(nombre)}&v=${PROTOCOLO}`);
   ws = s;
   s.onopen = () => {
+    espera = 1500;
     poner({ conectada: true });
     s.send(JSON.stringify({ t: 'en', sala: salaActual }));
     if (latido) clearInterval(latido);
@@ -58,6 +63,7 @@ function conectar() {
   s.onmessage = (ev) => {
     try {
       const m = JSON.parse(ev.data) as { t: string; codigo?: string; sala?: string; nombre?: string };
+      if (m.t === 'recargar') return recargarPagina();
       if (m.t === 'codigo') {
         poner({ codigo: m.codigo ?? null });
         const expira = (m as { expira?: number }).expira;
@@ -79,7 +85,10 @@ function conectar() {
     if (latido) clearInterval(latido);
     if (renovar) clearTimeout(renovar);
     poner({ conectada: false });
-    if (activa && ev.code !== 4000) setTimeout(conectar, 1500);
+    if (activa && ev.code !== 4000) {
+      setTimeout(conectar, espera);
+      espera = Math.min(60_000, espera * 2);
+    }
   };
 }
 

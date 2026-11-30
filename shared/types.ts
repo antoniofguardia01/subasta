@@ -343,7 +343,7 @@ export type Evento =
 // ───────────────────────── Protocolo WebSocket ─────────────────────────
 
 export type MsgCliente =
-  | { t: 'hola'; clave: string; rol: 'jugador' | 'escenario' }
+  | { t: 'hola'; clave: string; rol: 'jugador' | 'escenario'; v?: number }
   | { t: 'entrar'; nombre: string; avatar: string }
   | { t: 'ajustes'; ajustes: Partial<Ajustes> }
   | { t: 'empezar' }
@@ -363,6 +363,7 @@ export type MsgCliente =
 
 export type MsgServidor =
   | { t: 'bienvenida'; tu: string | null; anfitrion: boolean; ahora: number }
+  | { t: 'recargar' }
   | { t: 'estado'; s: EstadoPublico; ev: Evento[]; ahora: number }
   | { t: 'pong'; t0: number; ahora: number }
   | { t: 'error'; codigo: string; texto: string };
@@ -379,3 +380,10 @@ export function rangoTrolls(participantes: number): { min: number; max: number }
   const max = Math.max(min, Math.floor(participantes / 2));
   return { min, max };
 }
+
+/**
+ * Versión del protocolo de los clientes. Una página abierta desde antes de una publicación que
+ * cambie la forma de conectarse (p. ej. una TV que quedó prendida) se corta: si no, con su latido
+ * viejo mantendría la sala despierta todo el día. Los clientes nuevos la mandan en 'hola' / `?v=`.
+ */
+export const PROTOCOLO = 2;

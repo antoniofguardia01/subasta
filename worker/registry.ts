@@ -2,6 +2,8 @@
 // acá solo están las TVs conectadas y sus códigos de 4 letras, pegados a cada conexión
 // (serializeAttachment). Las conexiones son hibernables: una TV en Modo TV no gasta mientras espera.
 
+import { PROTOCOLO, cortarVieja } from './sockets';
+
 interface Tele {
   tvId: string;
   nombre: string;
@@ -29,7 +31,7 @@ export class RegistryDO implements DurableObject {
       if (ws === excepto) continue;
       try {
         const t = ws.deserializeAttachment() as Tele | null;
-        if (t) res.push([ws, t]);
+        if (t?.tvId) res.push([ws, t]);
       } catch {
         /* sin datos */
       }
@@ -76,6 +78,7 @@ export class RegistryDO implements DurableObject {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('se esperaba websocket', { status: 426 });
       const tvId = (url.searchParams.get('tv') ?? '').slice(0, 64);
       if (tvId.length < 8) return new Response('falta identidad', { status: 400 });
+      const vieja = Number(url.searchParams.get('v') ?? 0) < PROTOCOLO;
       const previa = this.buscar(tvId);
       if (previa) {
         try {
@@ -88,6 +91,17 @@ export class RegistryDO implements DurableObject {
       const par = new WebSocketPair();
       const ws = par[1];
       this.state.acceptWebSocket(ws);
+      // Página de antes de la última publicación: se corta (con 4000 deja de reintentar) para que recarguen.
+      // El cierre no llega si se hace antes de responder: se marca y se corta en su próximo mensaje (su latido).
+      if (vieja) {
+        ws.serializeAttachment({ vieja: true });
+        try {
+          ws.send(JSON.stringify({ t: 'recargar' }));
+        } catch {
+          /* ya cerrada */
+        }
+        return new Response(null, { status: 101, webSocket: par[0] });
+      }
       const tele: Tele = {
         tvId,
         nombre: (url.searchParams.get('nombre') ?? 'TV').slice(0, 24),
@@ -157,6 +171,7 @@ export class RegistryDO implements DurableObject {
       /* sin datos */
     }
     if (!tele) return;
+    if ((tele as { vieja?: boolean }).vieja) return cortarVieja(ws);
     try {
       const m = JSON.parse(String(datos)) as { t: string; nombre?: string; sala?: string | null };
       // 'codigo': la TV pide uno nuevo cuando vence el que muestra. 'ping' con JSON: TVs con la versión anterior.

@@ -10,6 +10,19 @@ export interface Conexion {
   dormida?: boolean;
 }
 
+import { PROTOCOLO } from '../shared/types';
+export { PROTOCOLO };
+
+/** Corta una conexión de una página vieja: los clientes viejos dejan de reintentar con el código 4000. */
+export function cortarVieja(ws: WebSocket) {
+  try {
+    ws.send(JSON.stringify({ t: 'recargar' }));
+    ws.close(4000, 'version');
+  } catch {
+    /* ya cerrado */
+  }
+}
+
 /** Una hora sin ningún cambio en la sala → se cierran las conexiones ("sala dormida"). */
 export const SIESTA = 60 * 60 * 1000;
 /** Sin nadie conectado durante este tiempo, la sala se borra del todo. */

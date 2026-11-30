@@ -8,7 +8,7 @@ import { CatalogoDatos, jugadoresFinal, plantillasFinal, trollsFinal } from '../
 import tickerJson from '../data/ticker.json';
 import type { Recientes } from '../shared/deck';
 import { SalaImpostor } from './impostor';
-import { SIESTA, VIDA_SIN_GENTE, cerrarDormida, conectados, datosDe, type Conexion } from './sockets';
+import { PROTOCOLO, SIESTA, cortarVieja, VIDA_SIN_GENTE, cerrarDormida, conectados, datosDe, type Conexion } from './sockets';
 
 async function hash(texto: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
@@ -305,6 +305,7 @@ export class RoomDO implements DurableObject {
     if (msg.t === 'ping') return this.enviar(ws, { t: 'pong', t0: msg.t0, ahora });
 
     if (msg.t === 'hola') {
+      if ((msg.v ?? 0) < PROTOCOLO) return cortarVieja(ws);
       const clave = String(msg.clave).slice(0, 80);
       const rol = msg.rol === 'escenario' ? 'escenario' : 'jugador';
       const pid = rol === 'jugador' ? 'j' + (await hash(clave + this.codigo)) : null;

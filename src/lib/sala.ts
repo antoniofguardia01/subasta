@@ -1,6 +1,6 @@
 // Conexión con la sala: WebSocket con reconexión, reloj sincronizado con el servidor y eventos efímeros.
 import { useEffect, useSyncExternalStore } from 'react';
-import type { EstadoPublico, Evento, MsgCliente, MsgServidor } from '../../shared/types';
+import { PROTOCOLO, type EstadoPublico, type Evento, type MsgCliente, type MsgServidor } from '../../shared/types';
 import { aplicarTemaDeSala } from './temas';
 import { claveDispositivo } from './util';
 
@@ -12,6 +12,20 @@ const CIERRE_DORMIDA = 4001;
 const LATIDO = 30_000;
 /** Pings con hora al conectar (despiertan a la sala, por eso solo unos pocos): sincronizan el reloj. */
 const SINCRONIA = [0, 400, 1000, 2000, 3500];
+/** Tras tanto tiempo sin poder conectar se deja de insistir (cada intento es una petición a Cloudflare). */
+const RENDIRSE = 10 * 60 * 1000;
+
+/** El servidor pidió recargar (página de antes de una publicación). Una vez por minuto como mucho, por si acaso. */
+export function recargarPagina() {
+  try {
+    const antes = Number(sessionStorage.getItem('recargo') ?? 0);
+    if (Date.now() - antes < 60_000) return;
+    sessionStorage.setItem('recargo', String(Date.now()));
+  } catch {
+    /* sin almacenamiento */
+  }
+  location.reload();
+}
 
 /** Lo mínimo que tiene que tener el estado de cualquier juego (subasta o impostor). */
 export interface EstadoBase {
@@ -31,6 +45,9 @@ type OyenteEvento<E = EstadoPublico> = (ev: Evento, estado: E) => void;
 
 export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
   vista: VistaSala<E> = { conexion: 'conectando', estado: null, tu: null, anfitrion: false, error: null };
+  /** Por qué se durmió: una hora sin cambios en la sala, o diez minutos sin poder conectar. */
+  motivo: 'siesta' | 'sin_red' = 'siesta';
+  private fallandoDesde = 0;
   /** Diferencia entre el reloj del servidor y el local (ms). */
   desfase = 0;
   private ws: WebSocket | null = null;
@@ -77,8 +94,9 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
     this.ws = ws;
     ws.onopen = () => {
       this.intentos = 0;
+      this.fallandoDesde = 0;
       this.mejorIda = Infinity;
-      this.mandar({ t: 'hola', clave: claveDispositivo(), rol: this.rol });
+      this.mandar({ t: 'hola', clave: claveDispositivo(), rol: this.rol, v: PROTOCOLO });
       this.pararLatido();
       this.sincronia = SINCRONIA.map((ms) => setTimeout(() => this.ping(), ms));
       this.latido = setInterval(() => ws.readyState === 1 && ws.send('ping'), LATIDO);
@@ -98,6 +116,9 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
           this.mejorIda = Math.min(this.mejorIda, ida);
           this.desfase = msg.ahora + ida - ahora;
         }
+      } else if (msg.t === 'recargar') {
+        this.cerrada = true;
+        recargarPagina();
       } else if (msg.t === 'bienvenida') {
         this.poner({ tu: msg.tu, anfitrion: msg.anfitrion, conexion: 'ok' });
       } else if (msg.t === 'estado') {
@@ -119,6 +140,7 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
       if (ev.code === CIERRE_DORMIDA) {
         // Una hora sin cambios: el servidor cerró para no gastar. Se vuelve con un toque (despertar()).
         this.cerrada = true;
+        this.motivo = 'siesta';
         return this.poner({ conexion: 'dormida' });
       }
       if (ev.code === 4000) {
@@ -136,6 +158,13 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
   private async reintentar() {
     if (this.cerrada) return;
     this.intentos++;
+    this.fallandoDesde ||= Date.now();
+    if (this.vista.estado && Date.now() - this.fallandoDesde > RENDIRSE) {
+      // Diez minutos sin poder conectar (sin red, o Cloudflare no responde): se deja de insistir hasta que toquen.
+      this.cerrada = true;
+      this.motivo = 'sin_red';
+      return this.poner({ conexion: 'dormida' });
+    }
     this.poner({ conexion: this.vista.estado ? 'reconectando' : 'conectando' });
     // Si la sala ya no existe, no tiene sentido insistir.
     if (this.intentos >= 2) {
@@ -150,7 +179,8 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
         /* sin red: se sigue intentando */
       }
     }
-    setTimeout(() => this.conectar(), Math.min(4000, 300 * 2 ** Math.min(this.intentos, 4)));
+    // Rápido al principio; si sigue fallando, cada 30 s.
+    setTimeout(() => this.conectar(), this.intentos > 15 ? 30_000 : Math.min(4000, 300 * 2 ** Math.min(this.intentos, 4)));
   }
 
   private pararLatido() {
@@ -165,6 +195,7 @@ export class Sala<E extends EstadoBase = EstadoPublico, C = MsgCliente> {
     if (this.vista.conexion !== 'dormida') return;
     this.cerrada = false;
     this.intentos = 0;
+    this.fallandoDesde = 0;
     this.poner({ conexion: 'reconectando' });
     this.conectar();
   }

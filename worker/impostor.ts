@@ -8,7 +8,7 @@ import { CatalogoDatos, jugadoresFinal, trollsFinal } from '../shared/catalogo';
 import jugadoresJson from '../data/players.json';
 import clubesJson from '../data/clubes.json';
 import trollsJson from '../data/trolls.json';
-import { conectados, datosDe, type Conexion } from './sockets';
+import { PROTOCOLO, conectados, cortarVieja, datosDe, type Conexion } from './sockets';
 
 const CLAVE = 'impostor';
 
@@ -120,6 +120,7 @@ export class SalaImpostor {
     if (msg.t === 'ping') return this.enviar(ws, { t: 'pong', t0: msg.t0, ahora });
 
     if (msg.t === 'hola') {
+      if ((msg.v ?? 0) < PROTOCOLO) return cortarVieja(ws);
       const clave = String(msg.clave).slice(0, 80);
       const rol = msg.rol === 'escenario' ? 'escenario' : 'jugador';
       const pid = rol === 'jugador' ? 'j' + (await hash(clave + this.codigo)) : null;

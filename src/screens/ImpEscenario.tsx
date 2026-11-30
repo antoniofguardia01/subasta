@@ -136,7 +136,7 @@ export function ImpEscenario({ codigo }: { codigo: string }) {
         </footer>
         <Fx ref={fx} />
       </div>
-      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} />
+      <Dormida on={vista.conexion === 'dormida'} alVolver={() => sala.despertar()} motivo={sala.motivo} />
     </div>
   );
 }

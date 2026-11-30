@@ -174,7 +174,7 @@ export interface EstadoImp {
 }
 
 export type MsgClienteImp =
-  | { t: 'hola'; clave: string; rol: 'jugador' | 'escenario' }
+  | { t: 'hola'; clave: string; rol: 'jugador' | 'escenario'; v?: number }
   | { t: 'entrar'; nombre: string; avatar: string }
   | { t: 'ajustes'; ajustes: Partial<AjustesImp> }
   | { t: 'empezar' }
