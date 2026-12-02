@@ -396,3 +396,14 @@ h1, h2, h3, p { margin: 0; }
 .lienzo:has(.cartel-ronda[data-on='1'], .fin-ronda[data-on='1'], .baraja[data-on='1']) .escena .fondo i { visibility: hidden; transition: visibility 0s 640ms; }
 /* El lienzo de partículas solo existe para el compositor mientras hay partículas. */
 .fx-lienzo[data-quieto] { visibility: hidden; }
+
+/* Animaciones infinitas de cosas que no se ven: pausadas. Aunque estén escondidas, cada una le cuesta
+   a la tele un recálculo por cuadro (la luna de "sala dormida" incluso forzaba a rearmar la página). */
+.dormida[data-on='0'] { visibility: hidden; transition: opacity 260ms ease, visibility 0s 260ms; }
+.dormida[data-on='0'] .dormida-luna, .dormida[data-on='0'] .dormida-z,
+.tv-reconecta[data-on='0'] i, .m-reconecta[data-on='0'] i,
+.tv-capa:not([data-on='1']) .fondo i,
+.cartel-ronda:not([data-on='1']) .fondo i, .fin-ronda:not([data-on='1']) .fondo i, .baraja:not([data-on='1']) .fondo i,
+.esc-fondo[style*='hidden'] i,
+.esc-rayos:not([style*='inherit']) i { animation-play-state: paused; }
+.lienzo:has(.cartel-ronda[data-on='1'], .fin-ronda[data-on='1'], .baraja[data-on='1']) .escena .fondo i { animation-play-state: paused; }
