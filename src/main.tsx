@@ -1,3 +1,4 @@
+import './lib/polirelleno';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/fuentes.css';

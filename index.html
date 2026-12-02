@@ -12,6 +12,22 @@
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      // Si algo falla al arrancar (p. ej. una tele con navegador viejo), se muestra en pantalla en vez de quedar en blanco.
+      (function () {
+        function mostrar(t) {
+          var a = document.getElementById('app');
+          if (a && a.childNodes.length) return;
+          var d = document.getElementById('falla') || document.createElement('pre');
+          d.id = 'falla';
+          d.style.cssText = 'position:fixed;left:5%;top:10%;right:5%;color:#fff;font:24px/1.4 sans-serif;white-space:pre-wrap;z-index:9999';
+          d.textContent = 'No se pudo abrir el juego en este navegador.\n' + t + '\n\n' + navigator.userAgent;
+          document.body.appendChild(d);
+        }
+        window.addEventListener('error', function (e) { mostrar(String((e && (e.message || (e.target && e.target.src))) || 'error')); }, true);
+        setTimeout(function () { mostrar('El juego no arrancó.'); }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
