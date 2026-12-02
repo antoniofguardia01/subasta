@@ -198,7 +198,18 @@ export function Ticker({ mensajes, pausa, alto }: { mensajes: MensajeTicker[]; p
     const v = via.current!;
     const c = cinta.current!;
     const d = datos.current;
-    let x = v.clientWidth * 0.6;
+    // Medidas en caché: leer tamaños en cada cuadro obligaba al navegador a recalcular la página
+    // 60 veces por segundo (era lo que más gastaba en la TV). Solo se mide al sumar un mensaje.
+    let alto = v.clientHeight;
+    let ancho = v.clientWidth;
+    const ro = new ResizeObserver(() => {
+      alto = v.clientHeight;
+      ancho = v.clientWidth;
+    });
+    ro.observe(v);
+    const anchos: number[] = [];
+    let total = 0;
+    let x = ancho * 0.6;
     let ultimo = performance.now();
     let raf = 0;
     let ultimoId = -999;
@@ -217,17 +228,17 @@ export function Ticker({ mensajes, pausa, alto }: { mensajes: MensajeTicker[]; p
     const paso = (t: number) => {
       const dt = Math.min(0.05, (t - ultimo) / 1000);
       ultimo = t;
-      if (!d.pausa) x -= v.clientHeight * 2.1 * dt; // velocidad proporcional al alto de la barra
+      if (!d.pausa) x -= alto * 2.1 * dt; // velocidad proporcional al alto de la barra
       // Quitar lo que ya salió por la izquierda.
-      let primero = c.firstElementChild as HTMLElement | null;
-      while (primero && primero.offsetWidth + x <= 0) {
-        x += primero.offsetWidth;
-        primero.remove();
-        primero = c.firstElementChild as HTMLElement | null;
+      while (anchos.length && anchos[0] + x <= 0) {
+        const w = anchos.shift()!;
+        x += w;
+        total -= w;
+        c.firstElementChild?.remove();
       }
       // Alimentar por la derecha hasta cubrir la pantalla.
       let guardia = 0;
-      while (c.scrollWidth + x < v.clientWidth + 160 && guardia++ < 12) {
+      while (total + x < ancho + 160 && guardia++ < 12) {
         const { m, nuevo } = siguiente();
         const el = document.createElement('span');
         el.className = 'ticker-msg';
@@ -235,12 +246,18 @@ export function Ticker({ mensajes, pausa, alto }: { mensajes: MensajeTicker[]; p
         if (nuevo) el.dataset.nuevo = '1';
         el.textContent = m.texto;
         c.appendChild(el);
+        const w = el.offsetWidth || alto * 6;
+        anchos.push(w);
+        total += w;
       }
       c.style.transform = `translate3d(${x}px,0,0)`;
       raf = requestAnimationFrame(paso);
     };
     raf = requestAnimationFrame(paso);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, []);
 
   return (

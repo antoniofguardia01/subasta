@@ -77,11 +77,15 @@ export const Fx = forwardRef<FxApi, { className?: string }>(function Fx({ classN
     ctx.globalAlpha = 1;
     ps.current = vivas;
     if (vivas.length) raf.current = requestAnimationFrame(bucle);
-    else raf.current = 0;
+    else {
+      raf.current = 0;
+      c.dataset.quieto = '1';
+    }
   };
 
   const arrancar = () => {
     if (!raf.current) {
+      delete lienzo.current?.dataset.quieto;
       ultimo.current = performance.now();
       raf.current = requestAnimationFrame(bucle);
     }
@@ -90,15 +94,22 @@ export const Fx = forwardRef<FxApi, { className?: string }>(function Fx({ classN
   useEffect(() => {
     const c = lienzo.current!;
     const ajustar = () => {
-      const dpr = Math.min(lite() ? 1 : 1.5, devicePixelRatio || 1);
+      // Tamaño real en pantalla: en la TV el lienzo de 1920 px se ve achicado, no tiene sentido pintar de más.
+      const escala = c.clientWidth ? c.getBoundingClientRect().width / c.clientWidth : 1;
+      const dpr = Math.min(lite() ? 1 : 1.5, (devicePixelRatio || 1) * escala);
       c.width = Math.round(c.clientWidth * dpr);
       c.height = Math.round(c.clientHeight * dpr);
     };
     ajustar();
     const ro = new ResizeObserver(ajustar);
     ro.observe(c);
+    // La TV cambia la escala del lienzo (no su tamaño) al redimensionar: se vuelve a medir.
+    addEventListener('resize', ajustar);
+    const tarde = setTimeout(ajustar, 600);
     return () => {
       ro.disconnect();
+      removeEventListener('resize', ajustar);
+      clearTimeout(tarde);
       cancelAnimationFrame(raf.current);
     };
   }, []);
@@ -144,5 +155,5 @@ export const Fx = forwardRef<FxApi, { className?: string }>(function Fx({ classN
     },
   }));
 
-  return <canvas ref={lienzo} className={`fx-lienzo ${className}`} />;
+  return <canvas ref={lienzo} className={`fx-lienzo ${className}`} data-quieto="1" />;
 });

@@ -34,11 +34,12 @@ function reiniciar(q: Q) {
   gsap.set(q('.esc-silueta'), { clipPath: 'inset(0% 0% 0% 0%)', opacity: 1, scale: 1, transformOrigin: '50% 100%' });
   gsap.set(q('.esc-color'), { opacity: 1, scale: 1, transformOrigin: '50% 100%' });
   gsap.set(q('.esc-luz'), { opacity: 0, yPercent: 0 });
-  gsap.set(q('.esc-destello'), { opacity: 0 });
+  gsap.set(q('.esc-destello'), { autoAlpha: 0 });
   gsap.set(q('.esc-fondo2'), { clipPath: 'circle(0% at 70% 62%)' });
-  gsap.set(q('.esc-rayos'), { opacity: 0 });
-  gsap.set(q('.esc-foco'), { opacity: 0 });
-  gsap.set(q('.esc-gigante'), { opacity: 0 });
+  gsap.set(q('.esc-fondo'), { visibility: 'visible' });
+  gsap.set(q('.esc-rayos'), { autoAlpha: 0 });
+  gsap.set(q('.esc-foco'), { autoAlpha: 0 });
+  gsap.set(q('.esc-gigante'), { autoAlpha: 0 });
   gsap.set(q('.placa-precio'), { xPercent: -115 });
   gsap.set(q('.placa-nombre'), { xPercent: -115 });
   gsap.set(q('.esc-sello'), { opacity: 0 });
@@ -102,7 +103,8 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
     const ant = previa.current;
     const vid = q('.esc-martillo-video')[0] as HTMLVideoElement | undefined;
     if (vid && fase !== 'martillo') {
-      gsap.set(vid, { opacity: 0 });
+      // Fuera de su segundo de gloria el video ni se compone (era una capa de pantalla completa en cada cuadro).
+      gsap.set(vid, { opacity: 0, display: 'none' });
       vid.pause();
     }
     previa.current = { uid: carta?.uid ?? null, fase };
@@ -152,8 +154,9 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
       const video = q('.esc-martillo-video')[0] as HTMLVideoElement | undefined;
       if (venta && video && !rm) {
         // ── Martillazo en video (solo TV): corte rápido con el martillo real; al desvanecerse cae el sello ──
-        window.setTimeout(() => gsap.set(video, { opacity: 0 }), 1500); // por si la línea de tiempo se corta en un equipo lento
+        window.setTimeout(() => gsap.set(video, { opacity: 0, display: 'none' }), 1500); // por si la línea de tiempo se corta en un equipo lento
         t.add(() => {
+          video.style.display = 'block';
           video.currentTime = 0;
           void video.play().catch(() => {});
         }, 0)
@@ -163,10 +166,11 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
             vibrar([40, 30, 90]);
           }, 0.45)
           .to(video, { opacity: 0, duration: 0.22, ease: 'power2.in' }, 0.95)
+          .set(video, { display: 'none' }, 1.2)
           .add(() => impacto([color, '#ffffff', '#ffe27a'], true, false), 0.95)
           .to(capa, { scaleY: 0.94, scaleX: 1.03, duration: 0.07, ease: 'power2.out' }, 0.95)
           .to(capa, { scaleY: 1, scaleX: 1, duration: 0.7, ease: 'elastic.out(1, 0.35)' }, 1.02)
-          .fromTo(q('.esc-destello'), { opacity: 0.85 }, { opacity: 0, duration: 0.4, ease: 'power2.out' }, 0.95)
+          .fromTo(q('.esc-destello'), { autoAlpha: 0.85 }, { autoAlpha: 0, duration: 0.4, ease: 'power2.out' }, 0.95)
           .fromTo(q('.esc-sello'), { opacity: 0, scale: 2.6, rotation: -20 }, { opacity: 1, scale: 1, rotation: -8, duration: 0.34, ease: 'back.out(2.2)' }, 0.95)
           .fromTo(q('.esc-venta'), { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.45, ease: 'expo.out' }, 1.0);
         if (d !== 'vendido') t.fromTo(capa, { x: -14 }, { x: 0, duration: 0.5, ease: 'elastic.out(1.2, 0.2)' }, 1.0);
@@ -177,7 +181,7 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
           .add(() => impacto([color, '#ffffff', '#ffe27a'], true))
           .to(capa, { scaleY: rm ? 1 : 0.94, scaleX: rm ? 1 : 1.03, duration: 0.07, ease: 'power2.out' })
           .to(capa, { scaleY: 1, scaleX: 1, duration: 0.7, ease: 'elastic.out(1, 0.35)' })
-          .fromTo(q('.esc-destello'), { opacity: 0.85 }, { opacity: 0, duration: 0.4, ease: 'power2.out' }, '<-0.07')
+          .fromTo(q('.esc-destello'), { autoAlpha: 0.85 }, { autoAlpha: 0, duration: 0.4, ease: 'power2.out' }, '<-0.07')
           .fromTo(q('.esc-sello'), { opacity: 0, scale: rm ? 1 : 2.6, rotation: -20 }, { opacity: 1, scale: 1, rotation: -8, duration: 0.34, ease: 'back.out(2.2)' }, '<')
           .to(q('.esc-martillo'), { rotation: -52, opacity: 0, duration: 0.45, ease: 'power2.out' }, '<0.3')
           .fromTo(q('.esc-venta'), { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.45, ease: 'expo.out' }, '<0.05');
@@ -218,11 +222,11 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
           .to(figura, { scale: 1.05, duration: 0.16, ease: 'power2.in' });
         F = 0.82;
         // El escenario se oscurece y queda solo un foco sobre la silueta: redoble.
-        t.to(q('.esc-foco'), { opacity: 1, duration: 0.6, ease: 'power2.out' }, 0.05);
+        t.to(q('.esc-foco'), { autoAlpha: 1, duration: 0.6, ease: 'power2.out' }, 0.05);
         if (nivel > 0) {
           // Cartas grandes: cámara lenta, rayos y zoom antes del destello.
           const pausa = nivel === 2 ? 1.25 : 0.8;
-          t.to(q('.esc-rayos'), { opacity: 1, duration: 0.5, ease: 'power2.out' }, F - 0.2).to(figura, { scale: 1.12, duration: pausa, ease: 'power1.in' }, F);
+          t.to(q('.esc-rayos'), { autoAlpha: 1, duration: 0.5, ease: 'power2.out' }, F - 0.2).to(figura, { scale: 1.12, duration: pausa, ease: 'power1.in' }, F);
           F += pausa;
         }
       }
@@ -239,10 +243,12 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
         if (vendida && nivel > 0) fx.current?.confeti(colores, nivel === 2 ? 180 : 90);
         if (vendida) vibrar(nivel ? [30, 40, 30, 40, 120] : 50);
       }, F);
-      t.fromTo(q('.esc-destello'), { opacity: 0 }, { opacity: 1, duration: 0.1, ease: 'power2.in' }, F)
-        .to(q('.esc-destello'), { opacity: 0, duration: nivel ? 1.0 : 0.6, ease: 'power2.out' })
+      t.fromTo(q('.esc-destello'), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, ease: 'power2.in' }, F)
+        .to(q('.esc-destello'), { autoAlpha: 0, duration: nivel ? 1.0 : 0.6, ease: 'power2.out' })
         // El fondo cambia de paleta con un barrido circular que nace en el pecho del jugador.
         .to(q('.esc-fondo2'), { clipPath: 'circle(150% at 70% 62%)', duration: rm ? 0.3 : 0.85, ease: 'expo.out' }, F + 0.02)
+        // Ya tapado por el barrido: el fondo de misterio deja de dibujarse (dos fondos animados por cuadro pesan en la tele).
+        .set(q('.esc-fondo'), { visibility: 'hidden' }, F + 0.02 + (rm ? 0.3 : 0.85))
         // El color aparece de abajo hacia arriba, detrás de una línea de luz.
         .to(q('.esc-silueta'), { clipPath: 'inset(0% 0% 100% 0%)', duration: rm ? 0.2 : 0.55, ease: 'power2.inOut' }, F + 0.05)
         .fromTo(q('.esc-luz'), { opacity: 1, y: 0 }, { y: -alto, duration: 0.55, ease: 'power2.inOut' }, F + 0.05)
@@ -258,9 +264,9 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
         .fromTo(q('.esc-trago'), { opacity: 0, y: -50, scale: 0.7, rotation: rm ? 0 : -5 }, { opacity: 1, y: 0, scale: 1, rotation: 0, duration: rm ? 0.2 : 0.7, ease: 'back.out(2.2)' }, F + 1.25)
         .fromTo(q('.esc-trago-copas'), { rotation: rm ? 0 : -18, scale: 0.8 }, { rotation: 0, scale: 1, duration: rm ? 0.1 : 0.9, ease: 'elastic.out(1.1, 0.35)' }, F + 1.45)
         // El foco se apaga con el destello, los rayos giran (más fuertes cuanto más rara la carta) y la palabra gigante cruza detrás.
-        .to(q('.esc-foco'), { opacity: 0, duration: 0.5, ease: 'power2.out' }, F)
-        .to(q('.esc-rayos'), { opacity: vendida ? [0.45, 0.85, 1][nivel] : 0.25, duration: 0.6, ease: 'power2.out' }, F + 0.05)
-        .fromTo(q('.esc-gigante'), { opacity: 0, xPercent: 25 }, { opacity: 1, xPercent: -25, duration: Math.max(4, total - F - 1), ease: 'none' }, F + 0.1)
+        .to(q('.esc-foco'), { autoAlpha: 0, duration: 0.5, ease: 'power2.out' }, F)
+        .to(q('.esc-rayos'), { autoAlpha: vendida ? [0.45, 0.85, 1][nivel] : 0.25, duration: 0.6, ease: 'power2.out' }, F + 0.05)
+        .fromTo(q('.esc-gigante'), { autoAlpha: 0, xPercent: 25 }, { autoAlpha: 1, xPercent: -25, duration: Math.max(4, total - F - 1), ease: 'none' }, F + 0.1)
         // Golpe de cámara: todo se acerca y vuelve.
         .fromTo(q('.esc-capa'), { scale: 1.07 }, { scale: 1, duration: 0.9, ease: 'expo.out', immediateRender: false }, F);
       // Celular: la figura ocupa exactamente el hueco libre entre el cartel de venta y la placa del nombre,
@@ -302,8 +308,9 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
       t.to(q('.placa-nombre'), { xPercent: -115, duration: 0.36, ease: 'power2.in' }, X)
         .to(q('.esc-venta'), { opacity: 0, y: 16, duration: 0.22, ease: 'power2.in' }, X)
         .to(q('.esc-trago'), { opacity: 0, y: -24, duration: 0.25, ease: 'power2.in' }, X)
-        .to(q('.esc-rayos'), { opacity: 0, duration: 0.3 }, X)
-        .to(q('.esc-gigante'), { opacity: 0, duration: 0.3 }, X)
+        .to(q('.esc-rayos'), { autoAlpha: 0, duration: 0.3 }, X)
+        .to(q('.esc-gigante'), { autoAlpha: 0, duration: 0.3 }, X)
+        .set(q('.esc-fondo'), { visibility: 'visible' }, X + 0.2)
         .to(q('.esc-fondo2'), { clipPath: 'circle(0% at 70% 62%)', duration: 0.6, ease: 'expo.inOut' }, X + 0.22);
       if (vendida && alVolar && !rm)
         t.add(() => {
@@ -467,7 +474,7 @@ export function Escena({ sala, s, tic, fx, compacta, alVolar }: Props) {
           <span>{d ? SELLO[d] : ''}</span>
         </div>
         <img className="esc-martillo" src="/media/martillo.webp" alt="" draggable={false} aria-hidden />
-        {!compacta && !esLite() && <video className="esc-martillo-video" src="/media/martillo.mp4" muted playsInline preload="auto" aria-hidden />}
+        {!compacta && !esLite() && <video className="esc-martillo-video" src="/media/martillo.mp4" muted playsInline preload="auto" aria-hidden style={{ display: 'none' }} />}
       </div>
 
       <div className="esc-aviso" data-on={fase === 'ultima' ? '1' : '0'}>

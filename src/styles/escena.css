@@ -7,12 +7,16 @@
 .esc-fondo2 .fondo { position: absolute; inset: 0; }
 
 /* Rayos giratorios (cartas prime y leyenda) */
-.esc-rayos { position: absolute; inset: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.esc-rayos { position: absolute; inset: 0; overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none; }
+/* Del tamaño justo de lo que se ve (antes era un cuadrado de 2,4 pantallas que giraba aunque no se viera). */
+@keyframes rayos-giro { from { transform: scale(4) rotate(0deg); } to { transform: scale(4) rotate(360deg); } }
 .esc-rayos i {
-  position: absolute; left: 70%; top: 58%; width: calc(var(--u) * 240); height: calc(var(--u) * 240); margin: calc(var(--u) * -120) 0 0 calc(var(--u) * -120);
-  background: repeating-conic-gradient(rgba(255, 255, 255, 0.34) 0 5deg, transparent 5deg 12deg);
-  -webkit-mask-image: radial-gradient(circle, #000 8%, transparent 62%); mask-image: radial-gradient(circle, #000 8%, transparent 62%);
-  animation: giro 26s linear infinite;
+  /* Chica y ampliada ×4: la tele guarda y gira una imagen 16 veces más liviana (era de 4000 px de lado). */
+  position: absolute; left: 70%; top: 58%; width: calc(var(--u) * 37.5); height: calc(var(--u) * 37.5); margin: calc(var(--u) * -18.75) 0 0 calc(var(--u) * -18.75);
+  transform: scale(4);
+  /* Imagen con el desvanecido ya hecho: una máscara sobre algo que gira obligaba a recomponerlo entero en cada cuadro. */
+  background: url('/img/rayos.webp') center / 100% 100% no-repeat;
+  animation: rayos-giro 26s linear infinite;
 }
 
 /* Figura: foto a color abajo, silueta blanca arriba (misma imagen) */
@@ -29,7 +33,7 @@
   box-shadow: 0 0 calc(var(--u) * 3) calc(var(--u) * 1) rgba(255, 255, 255, 0.9); border-radius: 50%;
 }
 .esc-destello {
-  position: absolute; inset: 0; opacity: 0; pointer-events: none;
+  position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none;
   background: radial-gradient(circle at 70% 55%, #fff 0, rgba(255, 255, 255, 0.92) 22%, rgba(255, 255, 255, 0) 72%);
 }
 
@@ -250,9 +254,9 @@
 .esc-color[data-marco='1'] { clip-path: ellipse(44% 52% at 50% 50%); }
 
 /* ── Revelación: foco, palabra gigante y letras del apellido ── */
-.esc-foco { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; background: radial-gradient(ellipse 26% 46% at 70% 58%, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 55%, rgba(4, 6, 5, 0.86) 100%); }
+.esc-foco { position: absolute; inset: 0; z-index: 1; opacity: 0; visibility: hidden; pointer-events: none; background: radial-gradient(ellipse 26% 46% at 70% 58%, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 55%, rgba(4, 6, 5, 0.86) 100%); }
 .escena[data-compacta] .esc-foco { background: radial-gradient(ellipse 48% 44% at 62% 60%, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 55%, rgba(4, 6, 5, 0.86) 100%); }
-.esc-gigante { position: absolute; left: -20%; right: -20%; top: 50%; transform: translateY(-50%); z-index: 0; opacity: 0; pointer-events: none; white-space: nowrap; text-align: center; overflow: visible; }
+.esc-gigante { position: absolute; left: -20%; right: -20%; top: 50%; transform: translateY(-50%); z-index: 0; opacity: 0; visibility: hidden; pointer-events: none; white-space: nowrap; text-align: center; overflow: visible; }
 .esc-gigante span { display: inline-block; font-size: calc(var(--u) * 30); font-weight: 900; font-stretch: 62%; line-height: 0.8; letter-spacing: 0.02em; color: transparent; -webkit-text-stroke: calc(var(--u) * 0.32) rgba(255, 255, 255, 0.55); }
 .escena[data-compacta] .esc-gigante span { font-size: calc(var(--u) * 46); }
 .esc-gigante[data-paleta='leyenda'] span, .esc-gigante[data-paleta='prime'] span { -webkit-text-stroke-color: rgba(255, 236, 160, 0.8); }
