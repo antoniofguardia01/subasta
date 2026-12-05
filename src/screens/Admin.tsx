@@ -1,13 +1,26 @@
 // Panel de administración (protegido con PIN): trolls con sus fotos, jugadores y precios, mensajes del ticker.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Recorte } from '../components/Recortador';
 import { createPortal } from 'react-dom';
 import { IconoCerrar } from '../components/Iconos';
 import { Fondo } from '../components/comunes';
 import { irConTelon } from '../lib/ruta';
 import { Avatar } from '../components/comunes';
 
+// El recortador (y su modelo) solo se descarga al abrirlo.
+const Recortador = lazy(() => import('../components/Recortador').then((m) => ({ default: m.Recortador })));
+
+/** Lee una imagen como data URL (para mandarla al servidor). */
+const comoDataUrl = (b: Blob) =>
+  new Promise<string>((ok, mal) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = mal;
+    r.readAsDataURL(b);
+  });
+
 type Tab = 'trolls' | 'jugadores' | 'mensajes';
-interface TrollA { id: string; nombre: string; descripcion: string; precioMinimo: number; activo: boolean; pendiente: boolean; opaca: boolean; foto: string; rostro?: number[]; carta?: number[] }
+interface TrollA { id: string; nombre: string; descripcion: string; precioMinimo: number; activo: boolean; pendiente: boolean; opaca: boolean; orig?: boolean; foto: string; rostro?: number[]; carta?: number[] }
 interface JugA { id: string; nombre: string; apellido: string; pos: string; pais: string; rating: number; rareza: string; precioMinimo: number; etiqueta: string; dato: string; fotos: string[]; editado: boolean; propio: boolean }
 interface Plant { id: string; disparador: string; intensidad: number; texto: string; activo: boolean }
 interface Estado { jugadores: JugA[]; trolls: TrollA[]; muestras: boolean; plantillasBase: Plant[]; plantillas: { custom: Plant[]; apagadas: string[] } }
@@ -180,7 +193,44 @@ function TrollCard({ t, api, recargar, avisar }: { t: TrollA } & Omit<Props, 'es
     const { imagen, opaca } = await comprimir(f);
     await api('c/troll/' + t.id, 'PUT', { imagen, opaca });
     await recargar();
-    avisar('Foto reemplazada');
+    avisar(opaca ? 'Foto reemplazada: tiene fondo, usa "Recortar fondo"' : 'Foto reemplazada');
+  };
+  // ── Recortador: parte de la foto original (con fondo) si está guardada; si no, de la actual ──
+  const [rec, setRec] = useState<{ url: string; desdeOriginal: boolean } | null>(null);
+  const abrirRecorte = async () => {
+    if (t.orig) {
+      try {
+        const r = await fetch('/api/admin/c/img/trollorig/' + t.id, { headers: { 'x-admin-pin': sessionStorage.getItem('sf.pin') ?? '' } });
+        if (r.ok) return setRec({ url: URL.createObjectURL(await r.blob()), desdeOriginal: true });
+      } catch {
+        /* sin original: se usa la actual */
+      }
+    }
+    setRec({ url: baseFoto, desdeOriginal: false });
+  };
+  const cerrarRecorte = () => {
+    if (rec?.url.startsWith('blob:')) URL.revokeObjectURL(rec.url);
+    setRec(null);
+  };
+  const guardarRecorte = async (r: Recorte) => {
+    const cuerpo: Record<string, unknown> = { imagen: r.imagen, opaca: false, recorte: true };
+    // La primera vez, la foto de partida queda guardada como original para poder recuperar lo borrado.
+    if (!t.orig) cuerpo.original = await comoDataUrl(await (await fetch(baseFoto)).blob());
+    // Si se recortó la foto actual, la cara del avatar se reubica sola dentro del recorte.
+    let reubicada = false;
+    if (!rec?.desdeOriginal && t.rostro?.length === 4) {
+      const [cx, cy, w] = t.rostro;
+      const [x0, y0, cw, ch] = r.caja;
+      const nuevo = [(cx - x0) / cw, (cy - y0) / ch, w / cw, r.ar];
+      if (nuevo[0] > 0 && nuevo[0] < 1 && nuevo[1] > 0 && nuevo[1] < 1) {
+        cuerpo.rostro = nuevo;
+        reubicada = true;
+      }
+    }
+    await api('c/troll/' + t.id, 'PUT', cuerpo);
+    cerrarRecorte();
+    await recargar();
+    avisar(reubicada ? 'Recorte guardado' : 'Recorte guardado: revisa el encuadre del avatar');
   };
   return (
     <div className="admin-card" data-off={t.activo ? '0' : '1'} data-pendiente={t.pendiente ? '1' : '0'}>
@@ -197,12 +247,20 @@ function TrollCard({ t, api, recargar, avisar }: { t: TrollA } & Omit<Props, 'es
       {enc && <EncuadreModal nombre={nombre} opaca={t.opaca} baseFoto={baseFoto} ros={ros} setRos={setRos} aj={aj} setAj={setAj} ar={ar} setAr={setAr} guardar={guardar} cerrar={() => setEnc(false)} />}
       <div className="admin-fila">
         <button onClick={() => void guardar({ activo: !t.activo })}>{t.activo ? 'Desactivar' : 'Activar'}</button>
+        <button className={t.opaca ? 'admin-destacar' : undefined} onClick={() => void abrirRecorte()}>
+          Recortar fondo
+        </button>
         <button onClick={() => foto.current?.click()}>Cambiar foto</button>
         <button className="admin-peligro" onClick={async () => confirm('¿Borrar este troll?') && (await api('c/troll/' + t.id, 'DELETE'), await recargar())}>
           Borrar
         </button>
         <input ref={foto} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && void cambiarFoto(e.target.files[0])} />
       </div>
+      {rec && (
+        <Suspense fallback={null}>
+          <Recortador fuente={rec.url} titulo={nombre || 'troll sin nombre'} guardar={guardarRecorte} cerrar={cerrarRecorte} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -56,7 +56,7 @@ export class CatalogDO implements DurableObject {
       return Response.json({ trolls, overrides, extras, plantillas });
     }
 
-    const img = ruta.match(/^\/img\/(troll|jugador)\/([\w-]+)$/);
+    const img = ruta.match(/^\/img\/(troll|trollorig|jugador)\/([\w-]+)$/);
     if (img) {
       const b = await s.get<ArrayBuffer>(`img:${img[1]}:${img[2]}`);
       return b ? new Response(b, { headers: { 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, immutable' } }) : new Response('no', { status: 404 });
@@ -69,7 +69,10 @@ export class CatalogDO implements DurableObject {
       const id = nuevoId('t');
       const nombre = limpio(body.nombre, 30);
       await s.put(`img:troll:${id}`, b);
-      await s.put(`troll:${id}`, { id, nombre, descripcion: limpio(body.descripcion, 140), precioMinimo: num(body.precioMinimo, 1, 100, 8), rating: 40, activo: true, pendiente: !nombre, opaca: !!body.opaca, v: Date.now() });
+      // La foto tal como llegó (con fondo) queda guardada aparte: el recortador del panel parte siempre de ella.
+      const original = body.original ? imagen(body.original) : body.opaca ? b : null;
+      if (original) await s.put(`img:trollorig:${id}`, original);
+      await s.put(`troll:${id}`, { id, nombre, descripcion: limpio(body.descripcion, 140), precioMinimo: num(body.precioMinimo, 1, 100, 8), rating: 40, activo: true, pendiente: !nombre, opaca: !!body.opaca, orig: !!original, v: Date.now() });
       return ok({ id });
     }
     const t = ruta.match(/^\/troll\/([\w-]+)$/);
@@ -77,7 +80,7 @@ export class CatalogDO implements DurableObject {
       const actual = await s.get<Record<string, unknown>>(`troll:${t[1]}`);
       if (!actual) return mal('no existe');
       if (req.method === 'DELETE') {
-        await s.delete([`troll:${t[1]}`, `img:troll:${t[1]}`]);
+        await s.delete([`troll:${t[1]}`, `img:troll:${t[1]}`, `img:trollorig:${t[1]}`]);
         return ok();
       }
       const n = { ...actual };
@@ -99,13 +102,24 @@ export class CatalogDO implements DurableObject {
         if (ok4) n.rostro = [entre(r[0], 0, 1), entre(r[1], 0, 1), entre(r[2], 0.05, 1), entre(r[3], 0.2, 5)];
         else delete n.rostro;
       }
+      if (body.original) {
+        const o = imagen(body.original);
+        if (!o) return mal('original inválida o muy pesada');
+        await s.put(`img:trollorig:${t[1]}`, o);
+        n.orig = true;
+      }
       if (body.imagen) {
         const b = imagen(body.imagen);
         if (!b) return mal('imagen inválida o muy pesada');
         await s.put(`img:troll:${t[1]}`, b);
+        // Una foto nueva con fondo pasa a ser la original (salvo que venga del recortador).
+        if (body.opaca && !body.original && !body.recorte) {
+          await s.put(`img:trollorig:${t[1]}`, b);
+          n.orig = true;
+        }
         n.v = Date.now();
         n.opaca = !!body.opaca;
-        if (!('rostro' in body)) delete n.rostro; // otra foto: hay que volver a ubicar la cara
+        if (!('rostro' in body)) delete n.rostro; // otra foto: hay que volver a ubicar la cara (el recortador la manda reubicada)
         if (!('carta' in body)) delete n.carta;
       }
       n.pendiente = !n.nombre;
